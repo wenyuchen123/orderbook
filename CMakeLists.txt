@@ -59,6 +59,17 @@ add_executable(test_price_levels tests/test_price_levels.cpp)
 target_link_libraries(test_price_levels PRIVATE orderbook GTest::gtest_main)
 gtest_discover_tests(test_price_levels)
 
+add_executable(test_order_id_table tests/test_order_id_table.cpp)
+target_link_libraries(test_order_id_table PRIVATE orderbook GTest::gtest_main)
+gtest_discover_tests(test_order_id_table)
+
+# Replaces operator new to count calls, which the sanitizers also need to do.
+if(NOT ORDERBOOK_SANITIZE)
+    add_executable(test_no_allocation tests/test_no_allocation.cpp)
+    target_link_libraries(test_no_allocation PRIVATE orderbook GTest::gtest_main)
+    gtest_discover_tests(test_no_allocation)
+endif()
+
 # Benchmark. Google Benchmark is pinned to v1.10.0.
 FetchContent_Declare(benchmark
     GIT_REPOSITORY https://github.com/google/benchmark.git
@@ -71,3 +82,6 @@ FetchContent_MakeAvailable(benchmark)
 
 add_executable(bench_book benchmarks/bench_book.cpp)
 target_link_libraries(bench_book PRIVATE orderbook benchmark::benchmark_main)
+
+add_executable(bench_id_table benchmarks/bench_id_table.cpp)
+target_link_libraries(bench_id_table PRIVATE orderbook benchmark::benchmark_main)

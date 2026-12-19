@@ -31,7 +31,7 @@ FastOrderbook::Status FastOrderbook::Add(OrderType type, OrderId id, Price price
         return Status::ZeroQuantity;
     if (type != OrderType::Market && !InRange(price))
         return Status::PriceOutOfRange;
-    if (ids_.contains(id))
+    if (ids_.Find(id) != kNoOrder)
         return Status::DuplicateId;
 
     switch (type)
@@ -98,7 +98,7 @@ Quantity FastOrderbook::Match(OrderId id, Price limit, Quantity quantity, Trades
                     level.last = kNoOrder;
                 else
                     pool_[level.first].prev = kNoOrder;
-                ids_.erase(resting.id);
+                ids_.Erase(resting.id);
                 pool_.Free(index);
             }
         }
@@ -139,7 +139,7 @@ void FastOrderbook::Rest(OrderType type, OrderId id, Price price, Quantity quant
     level.last = index;
     level.totalQuantity += quantity;
 
-    ids_.emplace(id, index);
+    ids_.Insert(id, index);
 }
 
 template <Side S>
@@ -174,12 +174,11 @@ void FastOrderbook::Remove(OrderIndex index)
 
 FastOrderbook::Status FastOrderbook::CancelOrder(OrderId id)
 {
-    const auto it = ids_.find(id);
-    if (it == ids_.end())
+    const OrderIndex index = ids_.Erase(id);
+    if (index == kNoOrder)
         return Status::UnknownId;
 
-    Remove(it->second);
-    ids_.erase(it);
+    Remove(index);
     return Status::Ok;
 }
 
@@ -190,13 +189,12 @@ FastOrderbook::Status FastOrderbook::ModifyOrder(OrderId id, Side side, Price pr
     if (!InRange(price))
         return Status::PriceOutOfRange;
 
-    const auto it = ids_.find(id);
-    if (it == ids_.end())
+    const OrderIndex index = ids_.Erase(id);
+    if (index == kNoOrder)
         return Status::UnknownId;
 
-    const OrderType type = pool_[it->second].type;
-    Remove(it->second);
-    ids_.erase(it);
+    const OrderType type = pool_[index].type;
+    Remove(index);
     return AddOrder(type, id, side, price, quantity, trades);
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "OrderIdTable.h"
 #include "OrderPool.h"
 #include "OrderbookLevelInfos.h"
 #include "Ordertype.h"
@@ -9,12 +10,12 @@
 #include "Usings.h"
 
 #include <cstddef>
-#include <unordered_map>
 
 // Same matching rules as Orderbook, with a memory layout designed for the cache.
 //
 // Holds a fixed number of orders at prices in a fixed range. Problems are reported as a Status rather than thrown,
-// and a rejected call leaves the book unchanged.
+// and a rejected call leaves the book unchanged. After construction nothing allocates,
+// as long as the caller's trades vector has room.
 class FastOrderbook
 {
 public:
@@ -29,7 +30,8 @@ public:
     };
 
     FastOrderbook(std::size_t maxOrders, Price minPrice, Price maxPrice)
-        : minPrice_(minPrice), maxPrice_(maxPrice), pool_(maxOrders), bids_(minPrice, maxPrice), asks_(minPrice, maxPrice)
+        : minPrice_(minPrice), maxPrice_(maxPrice), pool_(maxOrders), bids_(minPrice, maxPrice), asks_(minPrice, maxPrice),
+          ids_(maxOrders)
     {
     }
 
@@ -89,5 +91,5 @@ private:
     OrderPool pool_;
     PriceLevels<Side::Buy> bids_;
     PriceLevels<Side::Sell> asks_;
-    std::unordered_map<OrderId, OrderIndex> ids_;
+    OrderIdTable ids_;
 };
