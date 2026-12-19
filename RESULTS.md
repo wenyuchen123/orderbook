@@ -182,3 +182,53 @@ Messages were loaded into memory first. Times cover decoding and updating the bo
 - 116 orders were kept out of the book because their price was far from the market or not a whole cent.
 
 **Real books are small.** The busiest held 27,110 orders, so the large-book gains from Steps 4 and 5 matter less for one stock than the synthetic sweep suggests.
+
+## Step 7: matching pipeline
+
+Matching on one thread is compared with three threads joined by lock-free single-producer, single-consumer (SPSC) queues: a simulated gateway, the matcher and a publisher. One thread still owns the book. Each thread is pinned to its own core, and every run must produce exactly the expected trades and acknowledgements. Figures are medians of 7 runs.
+
+```
+gateway → [orders] → matcher → [events] → publisher
+```
+
+### The queue
+
+32-byte items, 4,096 slots:
+
+| | Items/s | Round trip p50 | Round trip p99 |
+|---|---|---|---|
+| First version, classic layout (3 runs) | 35.9M | 150 ns | 170 ns |
+| **Final version** | **103M** (±0.7M) | 90 ns | 160 ns |
+| rigtorp::SPSCQueue 2.0.1 | 96M (±1.4M) | 90 ns | 150 ns |
+
+The first version stored each side's position only in the shared variable. Whenever the other side read it, the cache line moved to the other core, and the owner had to fetch it back to learn its own position. Keeping a private copy, and spacing the fields 128 bytes apart instead of 64, made it 2.9x faster. Both ideas come from rigtorp's version 2.
+
+### Full speed
+
+Millions of operations per second, with orders sent as fast as the queue accepts them:
+
+| Live orders | One thread | Pipeline | Pipeline with prefetch |
+|---|---|---|---|
+| 1,024 | **35.5** (±0.3) | 23.5 (±0.1) | 20.4 (±0.3) |
+| 65,536 | **29.2** (±1.0) | 21.8 (±0.4) | 21.0 (±0.3) |
+| 1,048,576 | 7.8 (±0.2) | 6.2 (±0.2) | **13.9** (±0.7) |
+
+- **The pipeline alone is slower at every size.** Receiving and publishing are trivial here, so there is little work to move to other cores, and the queues add their own cost.
+- **With prefetching it is 1.8x faster at 1M orders.** Waiting orders are visible in the queue, so the matcher can load their data early. Step 5 needed to know the future; a queue with a backlog supplies it.
+
+### Delay at a fixed arrival rate
+
+Median time from when an order was due to when its acknowledgement was handled, at 1M orders/s:
+
+| Live orders | Arrivals | One thread | Pipeline | Pipeline with prefetch |
+|---|---|---|---|---|
+| 65,536 | Evenly spaced | **51 ns** | 212 ns | 215 ns |
+| 1,048,576 | Evenly spaced | **156 ns** | 353 ns | 352 ns |
+| 65,536 | Bursts of 32 | 1,099 ns (±92) | 1,105 ns (±89) | 1,184 ns (±63) |
+| 1,048,576 | Bursts of 32 | 3,920 ns | 3,780 ns | **2,536 ns** |
+
+- **Two handoffs cost 160-200 ns** when orders arrive one at a time, and there is never a backlog to prefetch from.
+- **In bursts the cost disappears**, because most of the delay is waiting behind earlier orders. With 1M orders, prefetching cuts the median by 35%.
+- **The 99.9th percentile is not useful on this machine.** Most runs had pauses of about half a millisecond in every mode, including one thread. They were not traced.
+
+**Conclusion.** One thread is the better design for low delay or small books. The pipeline pays off for very large books under bursts or heavy load. It would also pay off if receiving or publishing were slow, which was not measured.

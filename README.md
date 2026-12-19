@@ -20,6 +20,7 @@ With 1M live orders, on one core of a Ryzen 7 7730U laptop:
 - **Order types:** good-till-cancel, good-for-day, immediate-or-cancel, fill-or-kill and market. Good-for-day orders rest like good-till-cancel ones; the caller ends the day.
 - **Operations:** add, cancel and modify. A modified order goes to the back of the queue.
 - **Nasdaq ITCH 5.0:** decodes full-day files and rebuilds a stock's book, at 33M to 37M messages per second from memory.
+- **Matching pipeline:** gateway, matcher and publisher threads joined by a lock-free SPSC queue that moves 103M items per second between cores ([SpscQueue.h](SpscQueue.h), [MatchingPipeline.h](MatchingPipeline.h)).
 
 ## Design of the fast book
 
@@ -41,12 +42,15 @@ cmake -B build && cmake --build build -j
 ctest --test-dir build
 ```
 
-Add `-DORDERBOOK_SANITIZE=ON` in a separate build directory to test with ASan and UBSan. The tests include a differential test that runs millions of random operations through both books and requires identical trades.
+Add `-DORDERBOOK_SANITIZE=ON` in a separate build directory to test with ASan and UBSan, or `-DORDERBOOK_TSAN=ON` to check the threaded code for data races. The tests include a differential test that runs millions of random operations through both books and requires identical trades.
 
 ## Benchmark
 
 ```
 taskset -c 2 build/bench_book --benchmark_filter='BM_Throughput.*/live:1048576/'
+
+# one thread against the pipeline; uses logical CPUs 2, 4 and 6
+build/bench_pipeline
 
 # cache, TLB and branch counters; AMD Zen 3 event names
 sudo sysctl kernel.perf_event_paranoid=2
