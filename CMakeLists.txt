@@ -47,6 +47,10 @@ add_executable(test_workload tests/test_workload.cpp)
 target_link_libraries(test_workload PRIVATE orderbook GTest::gtest_main)
 gtest_discover_tests(test_workload)
 
+add_executable(test_order_pool tests/test_order_pool.cpp)
+target_link_libraries(test_order_pool PRIVATE orderbook GTest::gtest_main)
+gtest_discover_tests(test_order_pool)
+
 # Benchmark. Google Benchmark is pinned to v1.10.0.
 FetchContent_Declare(benchmark
     GIT_REPOSITORY https://github.com/google/benchmark.git
