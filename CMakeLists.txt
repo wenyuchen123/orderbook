@@ -107,3 +107,14 @@ target_link_libraries(bench_id_table PRIVATE orderbook benchmark::benchmark_main
 
 add_executable(bench_itch benchmarks/bench_itch.cpp)
 target_link_libraries(bench_itch PRIVATE orderbook benchmark::benchmark)
+
+# rigtorp's SPSCQueue v2.0.1, only to compare our queue with it.
+FetchContent_Declare(rigtorp_spsc
+    GIT_REPOSITORY https://github.com/rigtorp/SPSCQueue.git
+    GIT_TAG cd49c7cb430fbb298d981c1793c0d46348c4c9d5
+    SOURCE_SUBDIR none) # header only: download it, but do not run its own build
+FetchContent_MakeAvailable(rigtorp_spsc)
+
+add_executable(bench_pipeline benchmarks/bench_pipeline.cpp)
+target_include_directories(bench_pipeline SYSTEM PRIVATE ${rigtorp_spsc_SOURCE_DIR}/include)
+target_link_libraries(bench_pipeline PRIVATE orderbook benchmark::benchmark_main Threads::Threads)

@@ -13,10 +13,14 @@
 // Fixed-size ring buffer that hands items from one thread to one other thread without locks.
 //
 // Exactly one thread may call the producer functions and exactly one the consumer functions.
-// The design follows rigtorp's SPSCQueue: each side keeps a private copy of the other side's
-// position and only reads the shared one when the copy says the queue is full or empty, so
-// the cache lines holding the positions move between cores far less than once per item.
 // Unlike a plain queue, the consumer can look at several waiting items before removing them.
+//
+// What makes it fast is keeping cache lines from moving between the two cores. The layout
+// follows Erik Rigtorp's SPSCQueue 2.0 (https://github.com/rigtorp/SPSCQueue):
+//  - Each side caches the other's position and reads the shared one only when the cached
+//    value says the queue is full or empty.
+//  - Each side also keeps a private copy of its own position. The shared one is only for the
+//    other side, whose reads pull that cache line away.
 template <typename T>
 class SpscQueue
 {
@@ -24,9 +28,10 @@ class SpscQueue
 
 public:
     // Rounded up to a power of two, so that a position becomes an index with a bit mask.
-    explicit SpscQueue(std::size_t minCapacity)
-        : items_(RoundUp(minCapacity), PageAllocator<T>(Pages::Huge)), mask_(items_.size() - 1)
+    explicit SpscQueue(std::size_t minCapacity) : items_(RoundUp(minCapacity), PageAllocator<T>(Pages::Huge))
     {
+        producer_.items = consumer_.items = items_.data();
+        producer_.mask = consumer_.mask = items_.size() - 1;
     }
 
     SpscQueue(const SpscQueue &) = delete;
@@ -39,17 +44,17 @@ public:
     // Returns false if the queue is full.
     bool TryPush(const T &item)
     {
-        const std::uint64_t tail = tail_.load(std::memory_order_relaxed); // only this thread writes it
-        if (tail - cachedHead_ == items_.size())
+        Side &me = producer_;
+        if (me.position - me.otherPosition > me.mask)
         {
             // acquire: the consumer has finished reading a slot before we overwrite it
-            cachedHead_ = head_.load(std::memory_order_acquire);
-            if (tail - cachedHead_ == items_.size())
+            me.otherPosition = head_.load(std::memory_order_acquire);
+            if (me.position - me.otherPosition > me.mask)
                 return false;
         }
-        items_[tail & mask_] = item;
+        me.items[me.position & me.mask] = item;
         // release: whoever sees the new position also sees the item
-        tail_.store(tail + 1, std::memory_order_release);
+        tail_.store(++me.position, std::memory_order_release);
         return true;
     }
 
@@ -69,22 +74,20 @@ public:
     // enough are already known to be there.
     std::size_t Readable(std::size_t enough = 1)
     {
-        const std::uint64_t head = head_.load(std::memory_order_relaxed);
-        if (cachedTail_ - head < enough)
-            cachedTail_ = tail_.load(std::memory_order_acquire);
-        return static_cast<std::size_t>(cachedTail_ - head);
+        Side &me = consumer_;
+        if (me.otherPosition - me.position < enough)
+            me.otherPosition = tail_.load(std::memory_order_acquire);
+        return static_cast<std::size_t>(me.otherPosition - me.position);
     }
 
     // The item i places from the front. i must be below the last result of Readable.
-    const T &Peek(std::size_t i = 0) const
-    {
-        return items_[(head_.load(std::memory_order_relaxed) + i) & mask_];
-    }
+    const T &Peek(std::size_t i = 0) const { return consumer_.items[(consumer_.position + i) & consumer_.mask]; }
 
     // Removes items from the front, which must be no more than Readable returned.
     void Pop(std::size_t count = 1)
     {
-        head_.store(head_.load(std::memory_order_relaxed) + count, std::memory_order_release);
+        consumer_.position += count;
+        head_.store(consumer_.position, std::memory_order_release);
     }
 
     // Waits until something is readable. Returns 0 once the queue is closed and empty.
@@ -109,16 +112,23 @@ private:
         return std::bit_ceil(minCapacity);
     }
 
-    static constexpr std::size_t kCacheLine = 64;
+    // Two cache lines, because the CPU may fetch neighbouring lines in pairs.
+    static constexpr std::size_t kSeparation = 128;
 
-    // Positions only grow; 64 bits never wrap in practice. Each group sits on its own cache
-    // line, so that one thread's writes do not evict what the other is using.
-    alignas(kCacheLine) std::vector<T, PageAllocator<T>> items_; // the vector itself never changes
-    std::uint64_t mask_;
+    // What one thread needs to work, private to it. Positions only grow; 64 bits never wrap
+    // in practice.
+    struct alignas(kSeparation) Side
+    {
+        std::uint64_t position = 0;      // its own
+        std::uint64_t otherPosition = 0; // the other side's, when last checked
+        T *items = nullptr;
+        std::uint64_t mask = 0;
+    };
+
+    std::vector<T, PageAllocator<T>> items_;
     std::atomic<bool> closed_{false};
-
-    alignas(kCacheLine) std::atomic<std::uint64_t> tail_{0}; // written by the producer
-    alignas(kCacheLine) std::uint64_t cachedHead_ = 0;       // private to the producer
-    alignas(kCacheLine) std::atomic<std::uint64_t> head_{0}; // written by the consumer
-    alignas(kCacheLine) std::uint64_t cachedTail_ = 0;       // private to the consumer
+    Side producer_;
+    Side consumer_;
+    alignas(kSeparation) std::atomic<std::uint64_t> tail_{0}; // producer_.position, published
+    alignas(kSeparation) std::atomic<std::uint64_t> head_{0}; // consumer_.position, published
 };

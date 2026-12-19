@@ -73,10 +73,15 @@ struct Summary
 };
 
 // Folds trades into a running checksum, so two replays can be compared cheaply.
+inline std::uint64_t AddToChecksum(std::uint64_t sum, const Trade &t)
+{
+    return (sum ^ t.buyId ^ (t.sellId << 20) ^ (static_cast<std::uint64_t>(t.price) << 40) ^ t.qty) * 0x100000001b3ull;
+}
+
 inline std::uint64_t AddToChecksum(std::uint64_t sum, const Trades &trades)
 {
     for (const Trade &t : trades)
-        sum = (sum ^ t.buyId ^ (t.sellId << 20) ^ (static_cast<std::uint64_t>(t.price) << 40) ^ t.qty) * 0x100000001b3ull;
+        sum = AddToChecksum(sum, t);
     return sum;
 }
 
