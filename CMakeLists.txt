@@ -27,6 +27,9 @@ target_include_directories(orderbook PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_executable(orderbook_demo main.cpp)
 target_link_libraries(orderbook_demo PRIVATE orderbook)
 
+# Checks and splits Nasdaq ITCH 5.0 daily files.
+add_executable(itch_tool itch/itch_tool.cpp)
+
 # Tests. GoogleTest is downloaded into the build directory, pinned to v1.18.0.
 include(FetchContent)
 FetchContent_Declare(googletest
@@ -63,6 +66,10 @@ add_executable(test_order_id_table tests/test_order_id_table.cpp)
 target_link_libraries(test_order_id_table PRIVATE orderbook GTest::gtest_main)
 gtest_discover_tests(test_order_id_table)
 
+add_executable(test_itch tests/test_itch.cpp)
+target_link_libraries(test_itch PRIVATE orderbook GTest::gtest_main)
+gtest_discover_tests(test_itch)
+
 # Replaces operator new to count calls, which the sanitizers also need to do.
 if(NOT ORDERBOOK_SANITIZE)
     add_executable(test_no_allocation tests/test_no_allocation.cpp)
@@ -85,3 +92,6 @@ target_link_libraries(bench_book PRIVATE orderbook benchmark::benchmark_main)
 
 add_executable(bench_id_table benchmarks/bench_id_table.cpp)
 target_link_libraries(bench_id_table PRIVATE orderbook benchmark::benchmark_main)
+
+add_executable(bench_itch benchmarks/bench_itch.cpp)
+target_link_libraries(bench_itch PRIVATE orderbook benchmark::benchmark)

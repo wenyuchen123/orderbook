@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <list>
 #include <memory>
+#include <optional>
 
 class Orderbook
 {
@@ -65,6 +66,7 @@ public:
     void RestOrder(OrderPtr order);
     void ReduceOrder(OrderId orderId, Quantity quantity); // removes the order when nothing is left
     void ReplaceOrder(OrderId oldId, OrderId newId, Price price, Quantity quantity);
+    std::optional<Side> SideOf(OrderId orderId) const; // empty if the order is not in the book
     bool IsFirstInLine(OrderId orderId) const; // would this order be the next on its side to trade?
 
     OrderbookLevelInfos GetOrderInfos() const;

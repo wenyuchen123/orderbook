@@ -1,9 +1,8 @@
 #include "perf_control.h"
+#include "timing.h"
 #include "workload.h"
 
 #include <benchmark/benchmark.h>
-
-#include <x86intrin.h>
 
 #include <algorithm>
 #include <array>
@@ -183,41 +182,6 @@ void BM_Cancel(benchmark::State &state)
     const double ops = static_cast<double>(cancels.size());
     state.counters["ops"] = ops;
     state.counters["ops/s"] = benchmark::Counter(ops * static_cast<double>(state.iterations()), benchmark::Counter::kIsRate);
-}
-
-// Time-stamp counter. The fences stop the CPU from moving measured work across the reads.
-std::uint64_t ReadTsc()
-{
-    _mm_lfence();
-    const std::uint64_t tsc = __rdtsc();
-    _mm_lfence();
-    return tsc;
-}
-
-double NsPerTick()
-{
-    static const double value = []
-    {
-        const auto start = Clock::now();
-        const std::uint64_t startTsc = ReadTsc();
-        while (Clock::now() - start < std::chrono::milliseconds(200))
-        {
-        }
-        const std::uint64_t stopTsc = ReadTsc();
-        const std::chrono::duration<double, std::nano> elapsed = Clock::now() - start;
-        return elapsed.count() / static_cast<double>(stopTsc - startTsc);
-    }();
-    return value;
-}
-
-// Sorts the samples in place.
-double Percentile(std::vector<std::uint32_t> &samples, double fraction)
-{
-    if (samples.empty())
-        return 0;
-    const auto index = static_cast<std::size_t>(fraction * static_cast<double>(samples.size() - 1));
-    std::nth_element(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(index), samples.end());
-    return samples[index] * NsPerTick();
 }
 
 // One timer per operation. Percentiles include the cost of reading the timer,

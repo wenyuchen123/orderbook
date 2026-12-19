@@ -253,6 +253,14 @@ FastOrderbook::Status FastOrderbook::ReplaceOrder(OrderId oldId, OrderId newId, 
     return RestOrder(type, newId, side, price, quantity);
 }
 
+std::optional<Side> FastOrderbook::SideOf(OrderId id) const
+{
+    const OrderIndex index = ids_.Find(id);
+    if (index == kNoOrder)
+        return std::nullopt;
+    return pool_[index].side;
+}
+
 bool FastOrderbook::IsFirstInLine(OrderId id) const
 {
     const OrderIndex index = ids_.Find(id);

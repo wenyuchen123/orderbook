@@ -266,6 +266,14 @@ void Orderbook::ReplaceOrder(OrderId oldId, OrderId newId, Price price, Quantity
     Insert(replacement);
 }
 
+std::optional<Side> Orderbook::SideOf(OrderId orderId) const
+{
+    auto it = orders_.find(orderId);
+    if (it == orders_.end())
+        return std::nullopt;
+    return it->second.order_->getSide();
+}
+
 bool Orderbook::IsFirstInLine(OrderId orderId) const
 {
     auto it = orders_.find(orderId);

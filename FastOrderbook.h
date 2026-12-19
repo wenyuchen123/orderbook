@@ -11,6 +11,7 @@
 #include "Usings.h"
 
 #include <cstddef>
+#include <optional>
 
 // Same matching rules as Orderbook, with a memory layout designed for the cache.
 //
@@ -55,6 +56,9 @@ public:
 
     // Swaps an order for a new one on the same side, at the back of the queue at its price.
     Status ReplaceOrder(OrderId oldId, OrderId newId, Price price, Quantity quantity);
+
+    // Empty if the order is not in the book.
+    std::optional<Side> SideOf(OrderId id) const;
 
     // Whether this order would be the next on its side to trade.
     bool IsFirstInLine(OrderId id) const;
