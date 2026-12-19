@@ -164,6 +164,67 @@ TEST_P(DifferentialTest, MatchesOriginalBook)
     EXPECT_GT(totalTrades, 10'000u); // the run really exercised matching
 }
 
+// The operations that rebuild a book from a feed. They never match, so the books get crossed.
+TEST(FeedOperationsTest, MatchOriginalBook)
+{
+    for (int priceRange : {3, 50, 2000})
+    {
+        SCOPED_TRACE(priceRange);
+        constexpr int idRange = 800, steps = 300'000;
+        std::mt19937 random(static_cast<unsigned>(priceRange));
+        auto below = [&](int n) { return static_cast<int>(random() % static_cast<unsigned>(n)); };
+        Orderbook original;
+        FastOrderbook fast(idRange, 1, priceRange);
+        int acceptedSteps = 0, firstInLine = 0;
+
+        for (int step = 0; step < steps; ++step)
+        {
+            const OrderId id = static_cast<OrderId>(1 + below(idRange));
+            const OrderId otherId = static_cast<OrderId>(1 + below(idRange));
+            const Side side = below(2) == 0 ? Buy : Sell;
+            const Price price = 1 + below(priceRange);
+            const Quantity quantity = static_cast<Quantity>(1 + below(40));
+            const int action = below(10);
+
+            bool accepted = true;
+            try
+            {
+                if (action < 4)
+                    original.RestOrder(std::make_shared<Order>(GoodTillCancel, id, side, price, quantity));
+                else if (action < 7)
+                    original.ReduceOrder(id, quantity);
+                else if (action < 9)
+                    original.ReplaceOrder(id, otherId, price, quantity);
+                else
+                    original.CancelOrder(id);
+            }
+            catch (const std::exception &)
+            {
+                accepted = false;
+            }
+
+            const Status status = action < 4   ? fast.RestOrder(GoodTillCancel, id, side, price, quantity)
+                                  : action < 7 ? fast.ReduceOrder(id, quantity)
+                                  : action < 9 ? fast.ReplaceOrder(id, otherId, price, quantity)
+                                               : fast.CancelOrder(id);
+            ASSERT_EQ(status == Status::Ok, accepted) << "step " << step;
+            ASSERT_EQ(fast.Size(), original.Size()) << "step " << step;
+            ASSERT_EQ(fast.IsFirstInLine(otherId), original.IsFirstInLine(otherId)) << "step " << step;
+            acceptedSteps += accepted;
+            firstInLine += fast.IsFirstInLine(otherId);
+
+            if (step % 97 == 0 || step == steps - 1)
+            {
+                const auto a = fast.GetOrderInfos(), b = original.GetOrderInfos();
+                ASSERT_EQ(a.getBids(), b.getBids()) << "step " << step;
+                ASSERT_EQ(a.getAsks(), b.getAsks()) << "step " << step;
+            }
+        }
+        EXPECT_GT(acceptedSteps, steps / 4);
+        EXPECT_GT(firstInLine, 100);
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(Seeds, DifferentialTest,
                          ::testing::Values(DifferentialCase{1, 10, 300}, DifferentialCase{2, 10, 2000},
                                            DifferentialCase{3, 100, 2000}, DifferentialCase{4, 1000, 2000},

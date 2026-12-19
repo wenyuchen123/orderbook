@@ -198,6 +198,71 @@ FastOrderbook::Status FastOrderbook::ModifyOrder(OrderId id, Side side, Price pr
     return AddOrder(type, id, side, price, quantity, trades);
 }
 
+FastOrderbook::Status FastOrderbook::RestOrder(OrderType type, OrderId id, Side side, Price price, Quantity quantity)
+{
+    if (quantity == 0)
+        return Status::ZeroQuantity;
+    if (!InRange(price))
+        return Status::PriceOutOfRange;
+    if (ids_.Find(id) != kNoOrder)
+        return Status::DuplicateId;
+    if (pool_.Size() == pool_.Capacity())
+        return Status::BookFull;
+
+    if (side == Side::Buy)
+        Rest<Side::Buy>(type, id, price, quantity);
+    else
+        Rest<Side::Sell>(type, id, price, quantity);
+    return Status::Ok;
+}
+
+FastOrderbook::Status FastOrderbook::ReduceOrder(OrderId id, Quantity quantity)
+{
+    const OrderIndex index = ids_.Find(id);
+    if (index == kNoOrder)
+        return Status::UnknownId;
+
+    OrderNode &node = pool_[index];
+    if (quantity > node.remaining)
+        return Status::QuantityTooLarge;
+    if (quantity == node.remaining)
+        return CancelOrder(id);
+
+    node.remaining -= quantity;
+    PriceLevel &level = node.side == Side::Buy ? bids_.Get(node.price) : asks_.Get(node.price);
+    level.totalQuantity -= quantity;
+    return Status::Ok;
+}
+
+FastOrderbook::Status FastOrderbook::ReplaceOrder(OrderId oldId, OrderId newId, Price price, Quantity quantity)
+{
+    if (quantity == 0)
+        return Status::ZeroQuantity;
+    if (!InRange(price))
+        return Status::PriceOutOfRange;
+    if (newId != oldId && ids_.Find(newId) != kNoOrder)
+        return Status::DuplicateId;
+
+    const OrderIndex index = ids_.Erase(oldId);
+    if (index == kNoOrder)
+        return Status::UnknownId;
+
+    const OrderType type = pool_[index].type;
+    const Side side = pool_[index].side;
+    Remove(index);
+    return RestOrder(type, newId, side, price, quantity);
+}
+
+bool FastOrderbook::IsFirstInLine(OrderId id) const
+{
+    const OrderIndex index = ids_.Find(id);
+    if (index == kNoOrder)
+        return false;
+
+    const OrderNode &node = pool_[index];
+    return node.prev == kNoOrder && node.price == (node.side == Side::Buy ? bids_.BestPrice() : asks_.BestPrice());
+}
+
 OrderbookLevelInfos FastOrderbook::GetOrderInfos() const
 {
     auto summarize = [](const auto &levels)

@@ -27,7 +27,8 @@ public:
         UnknownId,
         ZeroQuantity,
         PriceOutOfRange,
-        BookFull
+        BookFull,
+        QuantityTooLarge
     };
 
     FastOrderbook(std::size_t maxOrders, Price minPrice, Price maxPrice, Pages pages = Pages::Huge)
@@ -44,6 +45,19 @@ public:
 
     // Cancel and add in one step: the order keeps its type and goes to the back of the queue.
     Status ModifyOrder(OrderId id, Side side, Price price, Quantity quantity, Trades &trades);
+
+    // For rebuilding a book from a feed whose orders were already matched elsewhere.
+    // None of these match, so the book may be crossed if the feed says so.
+    Status RestOrder(OrderType type, OrderId id, Side side, Price price, Quantity quantity);
+
+    // Takes quantity off an order, which keeps its place in the queue. Removes it when nothing is left.
+    Status ReduceOrder(OrderId id, Quantity quantity);
+
+    // Swaps an order for a new one on the same side, at the back of the queue at its price.
+    Status ReplaceOrder(OrderId oldId, OrderId newId, Price price, Quantity quantity);
+
+    // Whether this order would be the next on its side to trade.
+    bool IsFirstInLine(OrderId id) const;
 
     // Optional hints for callers that can see a few operations ahead, for example because a
     // network packet carries several. They never change the book. The work for one order is

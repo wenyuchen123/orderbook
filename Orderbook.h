@@ -42,6 +42,9 @@ private:
     // match crossing orders after an order on incomingSide was added
     Trades MatchOrders(Side incomingSide);
 
+    // put an order at the back of the queue at its price and register its ID
+    void Insert(const OrderPtr &order);
+
 public:
     // constructor and destructor
     Orderbook() = default;
@@ -56,5 +59,13 @@ public:
     Trades AddOrder(OrderPtr order);
     void CancelOrder(OrderId orderId);
     Trades ModifyOrders(OrderModify mod); // cancel + add; allow user to change price and quantity
+
+    // For rebuilding a book from a feed whose orders were already matched elsewhere.
+    // None of these match; reducing keeps the order's place in the queue, replacing does not.
+    void RestOrder(OrderPtr order);
+    void ReduceOrder(OrderId orderId, Quantity quantity); // removes the order when nothing is left
+    void ReplaceOrder(OrderId oldId, OrderId newId, Price price, Quantity quantity);
+    bool IsFirstInLine(OrderId orderId) const; // would this order be the next on its side to trade?
+
     OrderbookLevelInfos GetOrderInfos() const;
 };

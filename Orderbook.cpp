@@ -117,21 +117,7 @@ Trades Orderbook::AddOrder(OrderPtr order)
     }
 
     // 3. Every order with a limit price: insert, register, then match
-    OrderPtrs::iterator it;
-    if (order->getSide() == Side::Buy)
-    {
-        auto &bucket = bids_[order->getPrice()];
-        bucket.push_back(order);
-        it = std::prev(bucket.end());
-    }
-    else
-    {
-        auto &bucket = asks_[order->getPrice()];
-        bucket.push_back(order);
-        it = std::prev(bucket.end());
-    }
-
-    orders_[order->getOrderId()] = {order, it};
+    Insert(order);
 
     auto newTrades = MatchOrders(order->getSide());
     trades.insert(trades.end(), newTrades.begin(), newTrades.end());
@@ -239,6 +225,56 @@ Trades Orderbook::ModifyOrders(OrderModify mod)
     auto newOrder = mod.ToOrderPointer(originalType);
 
     return AddOrder(newOrder);
+}
+
+void Orderbook::Insert(const OrderPtr &order)
+{
+    auto &bucket = order->getSide() == Side::Buy ? bids_[order->getPrice()] : asks_[order->getPrice()];
+    bucket.push_back(order);
+    orders_[order->getOrderId()] = {order, std::prev(bucket.end())};
+}
+
+void Orderbook::RestOrder(OrderPtr order)
+{
+    if (orders_.contains(order->getOrderId()))
+        throw std::runtime_error("Duplicate order ID");
+    Insert(order);
+}
+
+void Orderbook::ReduceOrder(OrderId orderId, Quantity quantity)
+{
+    auto it = orders_.find(orderId);
+    if (it == orders_.end())
+        throw std::runtime_error("Order not found");
+
+    it->second.order_->Fill(quantity); // throws if it is more than what remains
+    if (it->second.order_->isFilled())
+        CancelOrder(orderId);
+}
+
+void Orderbook::ReplaceOrder(OrderId oldId, OrderId newId, Price price, Quantity quantity)
+{
+    auto it = orders_.find(oldId);
+    if (it == orders_.end())
+        throw std::runtime_error("Order not found");
+    if (newId != oldId && orders_.contains(newId))
+        throw std::runtime_error("Duplicate order ID");
+
+    const Order &old = *it->second.order_;
+    auto replacement = std::make_shared<Order>(old.getOrderType(), newId, old.getSide(), price, quantity);
+    CancelOrder(oldId);
+    Insert(replacement);
+}
+
+bool Orderbook::IsFirstInLine(OrderId orderId) const
+{
+    auto it = orders_.find(orderId);
+    if (it == orders_.end())
+        return false;
+
+    const OrderPtr &order = it->second.order_;
+    return order->getSide() == Side::Buy ? bids_.begin()->second.front() == order
+                                         : asks_.begin()->second.front() == order;
 }
 
 OrderbookLevelInfos Orderbook::GetOrderInfos() const

@@ -6,3 +6,6 @@ bench
 # Build directories and raw benchmark output
 /build*/
 /results/
+
+# Market data, not ours to redistribute
+/data/
