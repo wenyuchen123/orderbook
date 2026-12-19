@@ -34,6 +34,7 @@ public:
         : orderType_(orderType),
           orderId_(orderId),
           side_(side),
+          price_(0),
           initialQty_(qty),
           remainingQty_(qty) {};
 
