@@ -18,20 +18,45 @@ using Clock = std::chrono::steady_clock;
 using workload::Op;
 using workload::OpKind;
 
+// Average distance of resting orders from the mid, in ticks.
+constexpr double kDenseTicks = 50;
+constexpr double kSparseTicks = 2500;
+
+workload::Config MakeConfig(const benchmark::State &state, double meanTicks = kDenseTicks)
+{
+    workload::Config config;
+    config.liveOrders = static_cast<std::size_t>(state.range(0));
+    config.meanTicksFromMid = meanTicks;
+    return config;
+}
+
 // Building a trace takes seconds for large books, so keep the latest one.
-const workload::Trace &GetTrace(std::size_t liveOrders)
+const workload::Trace &GetTrace(const workload::Config &config)
 {
     static std::unique_ptr<workload::Trace> trace;
-    static std::size_t current = 0;
-    if (!trace || current != liveOrders)
+    static workload::Config current;
+    if (!trace || current != config)
     {
         trace.reset();
-        workload::Config config;
-        config.liveOrders = liveOrders;
         trace = std::make_unique<workload::Trace>(config);
-        current = liveOrders;
+        current = config;
     }
     return *trace;
+}
+
+// Room for the trades of any one operation, so books that reuse it never reallocate.
+Trades MakeTradeBuffer()
+{
+    Trades trades;
+    trades.reserve(1024);
+    return trades;
+}
+
+template <typename Book>
+void WarmUp(Book &book, const workload::Trace &trace, Trades &buffer)
+{
+    for (const Op &op : trace.Warmup())
+        Replay(book, op, buffer);
 }
 
 struct Outcome
@@ -59,21 +84,21 @@ bool Validate(benchmark::State &state, const workload::Trace &trace, const Book 
 
 // One timer around the whole replay. Each iteration uses a new, warmed-up book.
 template <typename Book>
-void BM_Throughput(benchmark::State &state)
+void RunThroughput(benchmark::State &state, const workload::Config &config)
 {
-    const workload::Trace &trace = GetTrace(static_cast<std::size_t>(state.range(0)));
+    const workload::Trace &trace = GetTrace(config);
+    Trades buffer = MakeTradeBuffer();
 
     for (auto _ : state)
     {
-        Book book;
-        for (const Op &op : trace.Warmup())
-            Apply(book, op);
+        Book book = workload::MakeBook<Book>(config);
+        WarmUp(book, trace, buffer);
 
         Outcome outcome;
         PerfControl::Enable();
         const auto start = Clock::now();
         for (const Op &op : trace.Measured())
-            outcome.Record(Apply(book, op));
+            outcome.Record(Replay(book, op, buffer));
         const auto stop = Clock::now();
         PerfControl::Disable();
 
@@ -90,13 +115,27 @@ void BM_Throughput(benchmark::State &state)
                                                     benchmark::Counter::kIsRate);
 }
 
+template <typename Book>
+void BM_Throughput(benchmark::State &state)
+{
+    RunThroughput<Book>(state, MakeConfig(state));
+}
+
+// The same mix spread over far more price levels.
+template <typename Book>
+void BM_Sparse(benchmark::State &state)
+{
+    RunThroughput<Book>(state, MakeConfig(state, kSparseTicks));
+}
+
 // Cancels only: up to a quarter of the warmed-up book, in the trace's random order.
 // Shows the cost of one cancel without other operations mixed in.
 template <typename Book>
 void BM_Cancel(benchmark::State &state)
 {
-    const auto liveOrders = static_cast<std::size_t>(state.range(0));
-    const workload::Trace &trace = GetTrace(liveOrders);
+    const workload::Config config = MakeConfig(state);
+    const workload::Trace &trace = GetTrace(config);
+    Trades buffer = MakeTradeBuffer();
 
     OrderId lastWarmupId = 0;
     for (const Op &op : trace.Warmup())
@@ -105,20 +144,19 @@ void BM_Cancel(benchmark::State &state)
     // An order cancelled later that existed during warm-up is still live when warm-up ends.
     std::vector<Op> cancels;
     for (const Op &op : trace.Measured())
-        if (op.kind == OpKind::Cancel && op.id <= lastWarmupId && cancels.size() < liveOrders / 4)
+        if (op.kind == OpKind::Cancel && op.id <= lastWarmupId && cancels.size() < config.liveOrders / 4)
             cancels.push_back(op);
 
     for (auto _ : state)
     {
-        Book book;
-        for (const Op &op : trace.Warmup())
-            Apply(book, op);
+        Book book = workload::MakeBook<Book>(config);
+        WarmUp(book, trace, buffer);
         const std::size_t before = book.Size();
 
         PerfControl::Enable();
         const auto start = Clock::now();
         for (const Op &op : cancels)
-            Apply(book, op);
+            Replay(book, op, buffer);
         const auto stop = Clock::now();
         PerfControl::Disable();
 
@@ -176,22 +214,23 @@ double Percentile(std::vector<std::uint32_t> &samples, double fraction)
 template <typename Book>
 void BM_Latency(benchmark::State &state)
 {
-    const workload::Trace &trace = GetTrace(static_cast<std::size_t>(state.range(0)));
+    const workload::Config config = MakeConfig(state);
+    const workload::Trace &trace = GetTrace(config);
+    Trades buffer = MakeTradeBuffer();
     const auto ops = trace.Measured();
     std::vector<std::uint32_t> samples(ops.size()); // allocated and touched before timing
 
     for (auto _ : state)
     {
-        Book book;
-        for (const Op &op : trace.Warmup())
-            Apply(book, op);
+        Book book = workload::MakeBook<Book>(config);
+        WarmUp(book, trace, buffer);
 
         Outcome outcome;
         std::uint64_t total = 0;
         for (std::size_t i = 0; i < ops.size(); ++i)
         {
             const std::uint64_t start = ReadTsc();
-            const Trades result = Apply(book, ops[i]);
+            const Trades &result = Replay(book, ops[i], buffer);
             const std::uint64_t elapsed = ReadTsc() - start;
             samples[i] = static_cast<std::uint32_t>(std::min<std::uint64_t>(elapsed, UINT32_MAX));
             total += elapsed;
@@ -231,7 +270,12 @@ void Sizes(benchmark::Benchmark *b)
     b->Iterations(1)->UseManualTime()->Unit(benchmark::kMillisecond);
 }
 
-BENCHMARK_TEMPLATE(BM_Throughput, Orderbook)->Apply(Sizes);
-BENCHMARK_TEMPLATE(BM_Cancel, Orderbook)->Apply(Sizes);
-BENCHMARK_TEMPLATE(BM_Latency, Orderbook)->Apply(Sizes);
+#define BENCHMARK_BOOK(Book)                                 \
+    BENCHMARK_TEMPLATE(BM_Throughput, Book)->Apply(Sizes); \
+    BENCHMARK_TEMPLATE(BM_Sparse, Book)->Apply(Sizes);     \
+    BENCHMARK_TEMPLATE(BM_Cancel, Book)->Apply(Sizes);     \
+    BENCHMARK_TEMPLATE(BM_Latency, Book)->Apply(Sizes)
+
+BENCHMARK_BOOK(Orderbook);
+BENCHMARK_BOOK(FastOrderbook);
 } // namespace

@@ -2,7 +2,7 @@
 # Counts cache, TLB and branch events for the timed part of the benchmark (AMD Zen 3).
 #
 #   scripts/perf.sh [live-orders ...]      default: all seven sizes
-#   RUNS=5 CORE=2 BENCHES="BM_Throughput BM_Cancel" BOOK=Orderbook scripts/perf.sh
+#   RUNS=5 CORE=2 BENCHES="BM_Throughput BM_Cancel BM_Sparse" BOOK=FastOrderbook scripts/perf.sh
 #
 # Needs: sudo sysctl kernel.perf_event_paranoid=2
 set -euo pipefail
@@ -38,6 +38,7 @@ mkfifo "$fifos/ctl" "$fifos/ack"
 {
     echo "date:     $(date -Is)"
     echo "commit:   $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ' (modified)')"
+    echo "book:     $book"
     echo "kernel:   $(uname -r)"
     echo "compiler: $(c++ --version | head -1)"
     echo "core:     $core, siblings $(cat "/sys/devices/system/cpu/cpu$core/topology/thread_siblings_list")"
@@ -49,7 +50,7 @@ mkfifo "$fifos/ctl" "$fifos/ack"
     echo "load:     $(cut -d' ' -f1-3 /proc/loadavg)"
     lscpu
 } > "$out/machine.txt"
-head -11 "$out/machine.txt"
+head -12 "$out/machine.txt"
 
 # Each run is a new process. Looping over runs on the outside spreads
 # slow drifts, such as temperature, across every size.

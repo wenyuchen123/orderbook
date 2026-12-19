@@ -3,6 +3,7 @@
 // Generates a complete, seeded list of operations before anything is timed.
 // Every book under test replays exactly the same list.
 
+#include "FastOrderbook.h"
 #include "Orderbook.h"
 
 #include <sys/mman.h>
@@ -52,6 +53,8 @@ struct Config
     unsigned addPercent = 45;
     unsigned cancelPercent = 40;
     unsigned modifyPercent = 10;
+
+    bool operator==(const Config &) const = default;
 };
 
 inline constexpr Price kMidPrice = 100'000;
@@ -92,6 +95,48 @@ inline Trades Apply(Orderbook &book, const Op &op)
         break;
     }
     return {};
+}
+
+// How each book is built and driven by a trace. Replay returns the trades of one
+// operation; buffer is storage that a book may reuse between calls.
+template <typename Book>
+Book MakeBook(const Config &)
+{
+    return Book{};
+}
+
+template <>
+inline FastOrderbook MakeBook<FastOrderbook>(const Config &config)
+{
+    // a little more than the trace ever holds at once
+    return FastOrderbook(config.liveOrders + config.liveOrders / 50 + 64);
+}
+
+inline const Trades &Replay(Orderbook &book, const Op &op, Trades &buffer)
+{
+    buffer = Apply(book, op);
+    return buffer;
+}
+
+inline const Trades &Replay(FastOrderbook &book, const Op &op, Trades &buffer)
+{
+    buffer.clear();
+    switch (op.kind)
+    {
+    case OpKind::Add:
+        book.AddOrder(OrderType::GoodTillCancel, op.id, op.side, op.price, op.qty, buffer);
+        break;
+    case OpKind::Take:
+        book.AddOrder(OrderType::ImmediateOrCancel, op.id, op.side, op.price, op.qty, buffer);
+        break;
+    case OpKind::Modify:
+        book.ModifyOrder(op.id, op.side, op.price, op.qty, buffer);
+        break;
+    case OpKind::Cancel:
+        book.CancelOrder(op.id);
+        break;
+    }
+    return buffer;
 }
 
 namespace detail
