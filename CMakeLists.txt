@@ -42,3 +42,7 @@ include(GoogleTest)
 add_executable(test_orderbook tests/test_orderbook.cpp)
 target_link_libraries(test_orderbook PRIVATE orderbook GTest::gtest_main)
 gtest_discover_tests(test_orderbook)
+
+add_executable(test_workload tests/test_workload.cpp)
+target_link_libraries(test_workload PRIVATE orderbook GTest::gtest_main)
+gtest_discover_tests(test_workload)
