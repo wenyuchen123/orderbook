@@ -2,3 +2,7 @@
 bench.cpp
 bench
 
+
+# Build directories and raw benchmark output
+/build*/
+/results/
