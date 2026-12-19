@@ -39,6 +39,9 @@ private:
     };
     std::unordered_map<Price, LevelData> data_;
 
+    // match crossing orders after an order on incomingSide was added
+    Trades MatchOrders(Side incomingSide);
+
 public:
     // constructor and destructor
     Orderbook() = default;
@@ -49,10 +52,9 @@ public:
     const auto &getAsks() const { return asks_; }
     std::size_t Size() const { return orders_.size(); }
 
-    // public methods to add order, cancel order, and match order
+    // public methods to add, cancel, and modify orders
     Trades AddOrder(OrderPtr order);
     void CancelOrder(OrderId orderId);
-    Trades MatchOrders();
     Trades ModifyOrders(OrderModify mod); // cancel + add; allow user to change price and quantity
     OrderbookLevelInfos GetOrderInfos() const;
 };

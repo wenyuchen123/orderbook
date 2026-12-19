@@ -133,7 +133,7 @@ Trades Orderbook::AddOrder(OrderPtr order)
 
     orders_[order->getOrderId()] = {order, it};
 
-    auto newTrades = MatchOrders();
+    auto newTrades = MatchOrders(order->getSide());
     trades.insert(trades.end(), newTrades.begin(), newTrades.end());
 
     // Immediate-Or-Cancel (IOC): whatever did not match must not rest
@@ -170,7 +170,7 @@ void Orderbook::CancelOrder(OrderId orderId)
     orders_.erase(it);
 };
 
-Trades Orderbook::MatchOrders()
+Trades Orderbook::MatchOrders(Side incomingSide)
 {
     Trades trades;
 
@@ -193,7 +193,9 @@ Trades Orderbook::MatchOrders()
         bidOrder->Fill(qty);
         askOrder->Fill(qty);
 
-        trades.push_back({bidOrder->getOrderId(), askOrder->getOrderId(), askPrice, qty});
+        // the order that was already resting sets the trade price
+        Price tradePrice = incomingSide == Side::Buy ? askPrice : bidPrice;
+        trades.push_back({bidOrder->getOrderId(), askOrder->getOrderId(), tradePrice, qty});
 
         if (bidOrder->isFilled())
         {

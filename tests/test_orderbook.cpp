@@ -123,6 +123,12 @@ TEST_F(OrderbookTest, IncomingBuyTradesAtRestingAskPrice)
     EXPECT_EQ(Add(GoodTillCancel, 2, Buy, 105, 10), (Trades{{2, 1, 100, 10}}));
 }
 
+TEST_F(OrderbookTest, IncomingSellTradesAtRestingBidPrice)
+{
+    Add(GoodTillCancel, 1, Buy, 105, 10);
+    EXPECT_EQ(Add(GoodTillCancel, 2, Sell, 100, 10), (Trades{{1, 2, 105, 10}}));
+}
+
 // --- Market ---
 
 TEST_F(OrderbookTest, MarketBuySweepsAndNeverRests)
