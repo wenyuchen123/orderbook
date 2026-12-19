@@ -73,24 +73,7 @@ Trades Orderbook::AddOrder(OrderPtr order)
         return trades;
     }
 
-    // 2. Immediate-Or-Cancel (IOC)
-    if (order->getOrderType() == OrderType::ImmediateOrCancel)
-    {
-
-        if (order->getSide() == Side::Buy)
-            bids_[order->getPrice()].push_back(order);
-        else
-            asks_[order->getPrice()].push_back(order);
-
-        trades = MatchOrders();
-
-        if (!order->isFilled())
-            CancelOrder(order->getOrderId());
-
-        return trades;
-    }
-
-    // 3. Fill-Or-Kill (FOK)
+    // 2. Fill-Or-Kill (FOK)
     if (order->getOrderType() == OrderType::FillOrKill)
     {
         Quantity needed = order->getRemainingQuantity();
@@ -133,7 +116,7 @@ Trades Orderbook::AddOrder(OrderPtr order)
             return {};
     }
 
-    // 4. Limit or GTC orders
+    // 3. Every order with a limit price: insert, register, then match
     OrderPtrs::iterator it;
     if (order->getSide() == Side::Buy)
     {
@@ -152,6 +135,10 @@ Trades Orderbook::AddOrder(OrderPtr order)
 
     auto newTrades = MatchOrders();
     trades.insert(trades.end(), newTrades.begin(), newTrades.end());
+
+    // Immediate-Or-Cancel (IOC): whatever did not match must not rest
+    if (order->getOrderType() == OrderType::ImmediateOrCancel && !order->isFilled())
+        CancelOrder(order->getOrderId());
 
     return trades;
 };
