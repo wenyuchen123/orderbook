@@ -251,3 +251,25 @@ Trades Orderbook::ModifyOrders(OrderModify mod)
 
     return AddOrder(newOrder);
 }
+
+OrderbookLevelInfos Orderbook::GetOrderInfos() const
+{
+    // Both maps already iterate from best price to worst.
+    auto summarize = [](const auto &levels)
+    {
+        std::vector<LevelInfo> infos;
+        infos.reserve(levels.size());
+
+        for (const auto &[price, bucket] : levels)
+        {
+            Quantity total = 0;
+            for (const auto &order : bucket)
+                total += order->getRemainingQuantity();
+            infos.push_back({price, total});
+        }
+
+        return infos;
+    };
+
+    return {summarize(bids_), summarize(asks_)};
+}
