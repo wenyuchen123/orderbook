@@ -4,6 +4,7 @@
 #include "OrderPool.h"
 #include "OrderbookLevelInfos.h"
 #include "Ordertype.h"
+#include "PageAllocator.h"
 #include "PriceLevels.h"
 #include "Side.h"
 #include "Trade.h"
@@ -29,9 +30,9 @@ public:
         BookFull
     };
 
-    FastOrderbook(std::size_t maxOrders, Price minPrice, Price maxPrice)
-        : minPrice_(minPrice), maxPrice_(maxPrice), pool_(maxOrders), bids_(minPrice, maxPrice), asks_(minPrice, maxPrice),
-          ids_(maxOrders)
+    FastOrderbook(std::size_t maxOrders, Price minPrice, Price maxPrice, Pages pages = Pages::Huge)
+        : minPrice_(minPrice), maxPrice_(maxPrice), pool_(maxOrders, pages), bids_(minPrice, maxPrice),
+          asks_(minPrice, maxPrice), ids_(maxOrders, OrderIdTable::kDefaultLoad, pages)
     {
     }
 
@@ -43,6 +44,21 @@ public:
 
     // Cancel and add in one step: the order keeps its type and goes to the back of the queue.
     Status ModifyOrder(OrderId id, Side side, Price price, Quantity quantity, Trades &trades);
+
+    // Optional hints for callers that can see a few operations ahead, for example because a
+    // network packet carries several. They never change the book. The work for one order is
+    // split into stages that each depend on memory loaded by the one before, so call them in
+    // order, a few operations apart, and different orders' loads overlap.
+    void PrefetchId(OrderId id) const { ids_.Prefetch(id); }
+    void PrefetchOrder(OrderId id) const { pool_.Prefetch(ids_.Find(id)); }
+    void PrefetchNeighbours(OrderId id) const
+    {
+        const OrderIndex index = ids_.Find(id);
+        if (index == kNoOrder)
+            return;
+        pool_.Prefetch(pool_[index].prev);
+        pool_.Prefetch(pool_[index].next);
+    }
 
     std::size_t Size() const { return pool_.Size(); }
     OrderbookLevelInfos GetOrderInfos() const;

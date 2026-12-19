@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Ordertype.h"
+#include "PageAllocator.h"
 #include "Side.h"
 #include "Usings.h"
 
@@ -33,7 +34,10 @@ static_assert(sizeof(OrderNode) == 32);
 class OrderPool
 {
 public:
-    explicit OrderPool(std::size_t capacity) : nodes_(CheckCapacity(capacity)) {}
+    explicit OrderPool(std::size_t capacity, Pages pages = Pages::Huge)
+        : nodes_(CheckCapacity(capacity), PageAllocator<OrderNode>(pages))
+    {
+    }
 
     // Returns kNoOrder when the pool is full. The contents of the node are unspecified.
     [[nodiscard]] OrderIndex Allocate()
@@ -62,6 +66,13 @@ public:
         --size_;
     }
 
+    // Asks the CPU to start loading a node that will be needed soon.
+    void Prefetch(OrderIndex index) const
+    {
+        if (index != kNoOrder)
+            __builtin_prefetch(&nodes_[index]);
+    }
+
     OrderNode &operator[](OrderIndex index) { return nodes_[index]; }
     const OrderNode &operator[](OrderIndex index) const { return nodes_[index]; }
 
@@ -76,7 +87,7 @@ private:
         return capacity;
     }
 
-    std::vector<OrderNode> nodes_;
+    std::vector<OrderNode, PageAllocator<OrderNode>> nodes_;
     OrderIndex firstFree_ = kNoOrder; // freed nodes, linked through next
     OrderIndex neverUsed_ = 0;        // nodes from here on have never been handed out
     std::size_t size_ = 0;

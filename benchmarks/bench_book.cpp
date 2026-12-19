@@ -83,7 +83,7 @@ bool Validate(benchmark::State &state, const workload::Trace &trace, const Book 
 }
 
 // One timer around the whole replay. Each iteration uses a new, warmed-up book.
-template <typename Book>
+template <typename Book, bool Batched = false>
 void RunThroughput(benchmark::State &state, const workload::Config &config)
 {
     const workload::Trace &trace = GetTrace(config);
@@ -97,8 +97,13 @@ void RunThroughput(benchmark::State &state, const workload::Config &config)
         Outcome outcome;
         PerfControl::Enable();
         const auto start = Clock::now();
-        for (const Op &op : trace.Measured())
-            outcome.Record(Replay(book, op, buffer));
+        const auto ops = trace.Measured();
+        for (std::size_t i = 0; i < ops.size(); ++i)
+        {
+            if constexpr (Batched)
+                PrefetchAhead(book, ops, i);
+            outcome.Record(Replay(book, ops[i], buffer));
+        }
         const auto stop = Clock::now();
         PerfControl::Disable();
 
@@ -119,6 +124,13 @@ template <typename Book>
 void BM_Throughput(benchmark::State &state)
 {
     RunThroughput<Book>(state, MakeConfig(state));
+}
+
+// The same mix, when the next few operations are already known: the book gets prefetch hints.
+template <typename Book>
+void BM_Batched(benchmark::State &state)
+{
+    RunThroughput<Book, true>(state, MakeConfig(state));
 }
 
 // The same mix spread over far more price levels.
@@ -278,4 +290,9 @@ void Sizes(benchmark::Benchmark *b)
 
 BENCHMARK_BOOK(Orderbook);
 BENCHMARK_BOOK(FastOrderbook);
+BENCHMARK_TEMPLATE(BM_Batched, FastOrderbook)->Apply(Sizes);
+
+using workload::SmallPageBook;
+BENCHMARK_BOOK(SmallPageBook);
+BENCHMARK_TEMPLATE(BM_Batched, SmallPageBook)->Apply(Sizes);
 } // namespace

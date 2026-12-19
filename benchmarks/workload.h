@@ -106,12 +106,30 @@ Book MakeBook(const Config &)
     return Book{};
 }
 
-template <>
-inline FastOrderbook MakeBook<FastOrderbook>(const Config &config)
+// The fast book on ordinary 4 KB pages, to measure what huge pages add.
+struct SmallPageBook : FastOrderbook
+{
+    using FastOrderbook::FastOrderbook;
+};
+
+template <typename Book>
+Book MakeFastBook(const Config &config, Pages pages)
 {
     // a little more than the trace ever holds at once
     constexpr Price reach = kMaxTicksFromMid + kTakeSweepTicks;
-    return FastOrderbook(config.liveOrders + config.liveOrders / 50 + 64, kMidPrice - reach, kMidPrice + reach);
+    return Book(config.liveOrders + config.liveOrders / 50 + 64, kMidPrice - reach, kMidPrice + reach, pages);
+}
+
+template <>
+inline FastOrderbook MakeBook<FastOrderbook>(const Config &config)
+{
+    return MakeFastBook<FastOrderbook>(config, Pages::Huge);
+}
+
+template <>
+inline SmallPageBook MakeBook<SmallPageBook>(const Config &config)
+{
+    return MakeFastBook<SmallPageBook>(config, Pages::Normal);
 }
 
 inline const Trades &Replay(Orderbook &book, const Op &op, Trades &buffer)
@@ -139,6 +157,24 @@ inline const Trades &Replay(FastOrderbook &book, const Op &op, Trades &buffer)
         break;
     }
     return buffer;
+}
+
+// Distances, in operations, at which each prefetch stage runs ahead of execution.
+inline constexpr std::size_t kIdLookahead = 12;
+inline constexpr std::size_t kOrderLookahead = 8;
+inline constexpr std::size_t kNeighbourLookahead = 4;
+
+// Issues the hints due before ops[i] runs.
+inline void PrefetchAhead(const FastOrderbook &book, std::span<const Op> ops, std::size_t i)
+{
+    auto usesRestingOrder = [](const Op &op) { return op.kind == OpKind::Cancel || op.kind == OpKind::Modify; };
+
+    if (i + kIdLookahead < ops.size())
+        book.PrefetchId(ops[i + kIdLookahead].id);
+    if (i + kOrderLookahead < ops.size() && usesRestingOrder(ops[i + kOrderLookahead]))
+        book.PrefetchOrder(ops[i + kOrderLookahead].id);
+    if (i + kNeighbourLookahead < ops.size() && usesRestingOrder(ops[i + kNeighbourLookahead]))
+        book.PrefetchNeighbours(ops[i + kNeighbourLookahead].id);
 }
 
 namespace detail

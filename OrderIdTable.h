@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OrderPool.h"
+#include "PageAllocator.h"
 #include "Usings.h"
 
 #include <algorithm>
@@ -19,7 +20,13 @@ public:
     // emptier shortens the walks; see RESULTS.md for the measurements.
     static constexpr double kDefaultLoad = 0.5;
 
-    explicit OrderIdTable(std::size_t maxEntries, double load = kDefaultLoad) : slots_(CountSlots(maxEntries, load)) {}
+    explicit OrderIdTable(std::size_t maxEntries, double load = kDefaultLoad, Pages pages = Pages::Huge)
+        : slots_(CountSlots(maxEntries, load), PageAllocator<Slot>(pages))
+    {
+    }
+
+    // Asks the CPU to start loading the slot where a search for this ID begins.
+    void Prefetch(OrderId id) const { __builtin_prefetch(&slots_[HomeOf(id)]); }
 
     // Returns kNoOrder if the ID is not in the table.
     OrderIndex Find(OrderId id) const
@@ -95,5 +102,5 @@ private:
         return to >= from ? to - from : to + slots_.size() - from;
     }
 
-    std::vector<Slot> slots_;
+    std::vector<Slot, PageAllocator<Slot>> slots_;
 };

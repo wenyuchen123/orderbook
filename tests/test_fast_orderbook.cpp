@@ -115,6 +115,11 @@ TEST_P(DifferentialTest, MatchesOriginalBook)
 
         // 30% cancel, 15% modify, 55% new orders
         const int action = below(100);
+
+        // hints may name any ID, live or not, and must never change the result
+        fast.PrefetchId(id);
+        fast.PrefetchOrder(id);
+        fast.PrefetchNeighbours(static_cast<OrderId>(1 + below(idRange)));
         const OrderType type = action < 80   ? GoodTillCancel
                                : action < 85 ? GoodForDay
                                : action < 90 ? ImmediateOrCancel
