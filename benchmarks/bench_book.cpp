@@ -1,3 +1,4 @@
+#include "perf_control.h"
 #include "workload.h"
 
 #include <benchmark/benchmark.h>
@@ -69,10 +70,12 @@ void BM_Throughput(benchmark::State &state)
             Apply(book, op);
 
         Outcome outcome;
+        PerfControl::Enable();
         const auto start = Clock::now();
         for (const Op &op : trace.Measured())
             outcome.Record(Apply(book, op));
         const auto stop = Clock::now();
+        PerfControl::Disable();
 
         if (!Validate(state, trace, book, outcome))
             break;
@@ -81,9 +84,55 @@ void BM_Throughput(benchmark::State &state)
 
     const double ops = static_cast<double>(trace.Measured().size());
     const double iterations = static_cast<double>(state.iterations());
+    state.counters["ops"] = ops;
     state.counters["ops/s"] = benchmark::Counter(ops * iterations, benchmark::Counter::kIsRate);
     state.counters["trades/s"] = benchmark::Counter(static_cast<double>(trace.GetSummary().trades) * iterations,
                                                     benchmark::Counter::kIsRate);
+}
+
+// Cancels only: up to a quarter of the warmed-up book, in the trace's random order.
+// Shows the cost of one cancel without other operations mixed in.
+template <typename Book>
+void BM_Cancel(benchmark::State &state)
+{
+    const auto liveOrders = static_cast<std::size_t>(state.range(0));
+    const workload::Trace &trace = GetTrace(liveOrders);
+
+    OrderId lastWarmupId = 0;
+    for (const Op &op : trace.Warmup())
+        lastWarmupId = std::max(lastWarmupId, op.id);
+
+    // An order cancelled later that existed during warm-up is still live when warm-up ends.
+    std::vector<Op> cancels;
+    for (const Op &op : trace.Measured())
+        if (op.kind == OpKind::Cancel && op.id <= lastWarmupId && cancels.size() < liveOrders / 4)
+            cancels.push_back(op);
+
+    for (auto _ : state)
+    {
+        Book book;
+        for (const Op &op : trace.Warmup())
+            Apply(book, op);
+        const std::size_t before = book.Size();
+
+        PerfControl::Enable();
+        const auto start = Clock::now();
+        for (const Op &op : cancels)
+            Apply(book, op);
+        const auto stop = Clock::now();
+        PerfControl::Disable();
+
+        if (before - book.Size() != cancels.size())
+        {
+            state.SkipWithError("Wrong number of orders cancelled");
+            break;
+        }
+        state.SetIterationTime(std::chrono::duration<double>(stop - start).count());
+    }
+
+    const double ops = static_cast<double>(cancels.size());
+    state.counters["ops"] = ops;
+    state.counters["ops/s"] = benchmark::Counter(ops * static_cast<double>(state.iterations()), benchmark::Counter::kIsRate);
 }
 
 // Time-stamp counter. The fences stop the CPU from moving measured work across the reads.
@@ -183,5 +232,6 @@ void Sizes(benchmark::Benchmark *b)
 }
 
 BENCHMARK_TEMPLATE(BM_Throughput, Orderbook)->Apply(Sizes);
+BENCHMARK_TEMPLATE(BM_Cancel, Orderbook)->Apply(Sizes);
 BENCHMARK_TEMPLATE(BM_Latency, Orderbook)->Apply(Sizes);
 } // namespace
