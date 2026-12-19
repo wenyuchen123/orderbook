@@ -21,7 +21,7 @@ else()
 endif()
 
 # Compiled once and shared by the demo, tests and benchmark.
-add_library(orderbook STATIC Orderbook.cpp)
+add_library(orderbook STATIC Orderbook.cpp FastOrderbook.cpp)
 target_include_directories(orderbook PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 add_executable(orderbook_demo main.cpp)
@@ -50,6 +50,10 @@ gtest_discover_tests(test_workload)
 add_executable(test_order_pool tests/test_order_pool.cpp)
 target_link_libraries(test_order_pool PRIVATE orderbook GTest::gtest_main)
 gtest_discover_tests(test_order_pool)
+
+add_executable(test_fast_orderbook tests/test_fast_orderbook.cpp)
+target_link_libraries(test_fast_orderbook PRIVATE orderbook GTest::gtest_main)
+gtest_discover_tests(test_fast_orderbook)
 
 # Benchmark. Google Benchmark is pinned to v1.10.0.
 FetchContent_Declare(benchmark
