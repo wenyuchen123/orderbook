@@ -21,7 +21,7 @@ using Levels = std::vector<LevelInfo>;
 
 TEST(FastOrderbookTest, FullBookRejectsOnlyOrdersThatCanRest)
 {
-    FastOrderbook book(2);
+    FastOrderbook book(2, 50, 150);
     Trades trades;
     EXPECT_EQ(book.AddOrder(GoodTillCancel, 1, Buy, 100, 5, trades), Status::Ok);
     EXPECT_EQ(book.AddOrder(GoodTillCancel, 2, Buy, 99, 5, trades), Status::Ok);
@@ -37,7 +37,7 @@ TEST(FastOrderbookTest, FullBookRejectsOnlyOrdersThatCanRest)
 
 TEST(FastOrderbookTest, ModifyWorksWhenBookIsFull)
 {
-    FastOrderbook book(1);
+    FastOrderbook book(1, 50, 150);
     Trades trades;
     book.AddOrder(GoodTillCancel, 1, Buy, 100, 5, trades);
     EXPECT_EQ(book.ModifyOrder(1, Buy, 101, 6, trades), Status::Ok);
@@ -46,7 +46,7 @@ TEST(FastOrderbookTest, ModifyWorksWhenBookIsFull)
 
 TEST(FastOrderbookTest, RejectedCallsLeaveTheBookUnchanged)
 {
-    FastOrderbook book(10);
+    FastOrderbook book(10, 50, 150);
     Trades trades;
     book.AddOrder(GoodTillCancel, 1, Buy, 100, 5, trades);
 
@@ -55,6 +55,9 @@ TEST(FastOrderbookTest, RejectedCallsLeaveTheBookUnchanged)
     EXPECT_EQ(book.ModifyOrder(1, Buy, 101, 0, trades), Status::ZeroQuantity);
     EXPECT_EQ(book.ModifyOrder(2, Buy, 101, 5, trades), Status::UnknownId);
     EXPECT_EQ(book.CancelOrder(2), Status::UnknownId);
+    EXPECT_EQ(book.AddOrder(GoodTillCancel, 2, Sell, 49, 5, trades), Status::PriceOutOfRange);
+    EXPECT_EQ(book.AddOrder(ImmediateOrCancel, 2, Buy, 151, 5, trades), Status::PriceOutOfRange);
+    EXPECT_EQ(book.ModifyOrder(1, Buy, 151, 5, trades), Status::PriceOutOfRange);
 
     EXPECT_TRUE(trades.empty());
     EXPECT_EQ(book.Size(), 1u);
@@ -63,7 +66,7 @@ TEST(FastOrderbookTest, RejectedCallsLeaveTheBookUnchanged)
 
 TEST(FastOrderbookTest, FillOrKillSumsDoNotOverflow)
 {
-    FastOrderbook book(10);
+    FastOrderbook book(10, 50, 150);
     Trades trades;
     book.AddOrder(GoodTillCancel, 1, Sell, 100, 4'000'000'000u, trades);
     book.AddOrder(GoodTillCancel, 2, Sell, 101, 4'000'000'000u, trades);
@@ -92,7 +95,7 @@ TEST_P(DifferentialTest, MatchesOriginalBook)
     auto below = [&](int n) { return static_cast<int>(random() % static_cast<unsigned>(n)); };
 
     Orderbook original;
-    FastOrderbook fast(static_cast<std::size_t>(idRange));
+    FastOrderbook fast(static_cast<std::size_t>(idRange), 1000, 1000 + priceRange * 9 / 5);
     Trades expected, actual;
     std::size_t totalTrades = 0;
 

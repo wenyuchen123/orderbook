@@ -29,6 +29,8 @@ FastOrderbook::Status FastOrderbook::Add(OrderType type, OrderId id, Price price
 {
     if (quantity == 0)
         return Status::ZeroQuantity;
+    if (type != OrderType::Market && !InRange(price))
+        return Status::PriceOutOfRange;
     if (ids_.contains(id))
         return Status::DuplicateId;
 
@@ -185,6 +187,8 @@ FastOrderbook::Status FastOrderbook::ModifyOrder(OrderId id, Side side, Price pr
 {
     if (quantity == 0)
         return Status::ZeroQuantity;
+    if (!InRange(price))
+        return Status::PriceOutOfRange;
 
     const auto it = ids_.find(id);
     if (it == ids_.end())

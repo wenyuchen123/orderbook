@@ -55,6 +55,10 @@ add_executable(test_fast_orderbook tests/test_fast_orderbook.cpp)
 target_link_libraries(test_fast_orderbook PRIVATE orderbook GTest::gtest_main)
 gtest_discover_tests(test_fast_orderbook)
 
+add_executable(test_price_levels tests/test_price_levels.cpp)
+target_link_libraries(test_price_levels PRIVATE orderbook GTest::gtest_main)
+gtest_discover_tests(test_price_levels)
+
 # Benchmark. Google Benchmark is pinned to v1.10.0.
 FetchContent_Declare(benchmark
     GIT_REPOSITORY https://github.com/google/benchmark.git

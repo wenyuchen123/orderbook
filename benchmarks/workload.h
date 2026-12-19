@@ -60,6 +60,7 @@ struct Config
 inline constexpr Price kMidPrice = 100'000;
 inline constexpr Price kMaxTicksFromMid = 10'000;
 inline constexpr Quantity kMaxQuantity = 100;
+inline constexpr Price kTakeSweepTicks = 10; // how far past the best price a Take may trade
 
 // Facts about the measured part, used to validate a replay.
 struct Summary
@@ -109,7 +110,8 @@ template <>
 inline FastOrderbook MakeBook<FastOrderbook>(const Config &config)
 {
     // a little more than the trace ever holds at once
-    return FastOrderbook(config.liveOrders + config.liveOrders / 50 + 64);
+    constexpr Price reach = kMaxTicksFromMid + kTakeSweepTicks;
+    return FastOrderbook(config.liveOrders + config.liveOrders / 50 + 64, kMidPrice - reach, kMidPrice + reach);
 }
 
 inline const Trades &Replay(Orderbook &book, const Op &op, Trades &buffer)
@@ -251,12 +253,11 @@ private:
     // Priced a little past the best opposite price, so it can sweep more than one level.
     Op MakeTake()
     {
-        constexpr Price sweepTicks = 10;
         const Side side = RandomSide();
         if (side == Side::Buy ? book_.getAsks().empty() : book_.getBids().empty())
             return MakeAdd();
-        const Price price = side == Side::Buy ? book_.getAsks().begin()->first + sweepTicks
-                                              : book_.getBids().begin()->first - sweepTicks;
+        const Price price = side == Side::Buy ? book_.getAsks().begin()->first + kTakeSweepTicks
+                                              : book_.getBids().begin()->first - kTakeSweepTicks;
         return {nextId_++, price, RandomQuantity(), OpKind::Take, side};
     }
 

@@ -13,7 +13,7 @@
 
 // Same matching rules as Orderbook, with a memory layout designed for the cache.
 //
-// Holds a fixed number of orders. Problems are reported as a Status rather than thrown,
+// Holds a fixed number of orders at prices in a fixed range. Problems are reported as a Status rather than thrown,
 // and a rejected call leaves the book unchanged.
 class FastOrderbook
 {
@@ -24,10 +24,14 @@ public:
         DuplicateId,
         UnknownId,
         ZeroQuantity,
+        PriceOutOfRange,
         BookFull
     };
 
-    explicit FastOrderbook(std::size_t maxOrders) : pool_(maxOrders) {}
+    FastOrderbook(std::size_t maxOrders, Price minPrice, Price maxPrice)
+        : minPrice_(minPrice), maxPrice_(maxPrice), pool_(maxOrders), bids_(minPrice, maxPrice), asks_(minPrice, maxPrice)
+    {
+    }
 
     // Each trade is appended to trades, which the caller owns and can reuse between calls.
     // price is ignored for market orders. Order types that can rest are rejected when the
@@ -42,6 +46,8 @@ public:
     OrderbookLevelInfos GetOrderInfos() const;
 
 private:
+    bool InRange(Price price) const { return price >= minPrice_ && price <= maxPrice_; }
+
     template <Side Incoming>
     Status Add(OrderType type, OrderId id, Price price, Quantity quantity, Trades &trades);
 
@@ -78,6 +84,8 @@ private:
             return asks_;
     }
 
+    Price minPrice_;
+    Price maxPrice_;
     OrderPool pool_;
     PriceLevels<Side::Buy> bids_;
     PriceLevels<Side::Sell> asks_;
