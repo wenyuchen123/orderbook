@@ -65,7 +65,16 @@ struct Summary
     std::size_t minLive = 0;
     std::size_t maxLive = 0;
     std::size_t finalLive = 0;
+    std::uint64_t checksum = 0; // of every trade, in order
 };
+
+// Folds trades into a running checksum, so two replays can be compared cheaply.
+inline std::uint64_t AddToChecksum(std::uint64_t sum, const Trades &trades)
+{
+    for (const Trade &t : trades)
+        sum = (sum ^ t.buyId ^ (t.sellId << 20) ^ (static_cast<std::uint64_t>(t.price) << 40) ^ t.qty) * 0x100000001b3ull;
+    return sum;
+}
 
 // Applies one operation to the baseline book.
 inline Trades Apply(Orderbook &book, const Op &op)
@@ -122,6 +131,8 @@ public:
 
     std::size_t Live() const { return live_.size(); }
     std::size_t TradeCount() const { return trades_; }
+    std::uint64_t Checksum() const { return checksum_; }
+    void ResetChecksum() { checksum_ = 0; }
 
     Op Fill() { return Run(MakeAdd()); }
 
@@ -208,6 +219,7 @@ private:
     {
         const Trades trades = Apply(book_, op);
         trades_ += trades.size();
+        checksum_ = AddToChecksum(checksum_, trades);
 
         switch (op.kind)
         {
@@ -249,6 +261,7 @@ private:
     std::vector<OrderState> orders_; // indexed by ID
     OrderId nextId_ = 1;
     std::size_t trades_ = 0;
+    std::uint64_t checksum_ = 0;
 };
 } // namespace detail
 
@@ -320,7 +333,9 @@ private:
             *out++ = generator.Steady();
 
         const std::size_t tradesBefore = generator.TradeCount();
-        Summary summary{0, generator.Live(), generator.Live(), 0};
+        generator.ResetChecksum();
+        Summary summary;
+        summary.minLive = summary.maxLive = generator.Live();
         for (std::size_t i = 0; i < measuredOps_; ++i)
         {
             *out++ = generator.Steady();
@@ -329,6 +344,7 @@ private:
         }
         summary.trades = generator.TradeCount() - tradesBefore;
         summary.finalLive = generator.Live();
+        summary.checksum = generator.Checksum();
         *static_cast<Summary *>(memory_) = summary;
     }
 

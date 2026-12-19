@@ -46,3 +46,16 @@ gtest_discover_tests(test_orderbook)
 add_executable(test_workload tests/test_workload.cpp)
 target_link_libraries(test_workload PRIVATE orderbook GTest::gtest_main)
 gtest_discover_tests(test_workload)
+
+# Benchmark. Google Benchmark is pinned to v1.10.0.
+FetchContent_Declare(benchmark
+    GIT_REPOSITORY https://github.com/google/benchmark.git
+    GIT_TAG f2bc56f35f4f2c9921496d19e25f558e69d1eff7
+    SYSTEM)
+set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(BENCHMARK_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+set(BENCHMARK_ENABLE_WERROR OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(benchmark)
+
+add_executable(bench_book benchmarks/bench_book.cpp)
+target_link_libraries(bench_book PRIVATE orderbook benchmark::benchmark_main)

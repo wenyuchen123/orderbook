@@ -75,13 +75,16 @@ TEST(WorkloadTest, ReplayIsValidAndOnlyTakesTrade)
         Apply(book, op);
 
     std::size_t trades = 0;
+    std::uint64_t checksum = 0;
     for (const Op &op : trace.Measured())
     {
-        const std::size_t count = Apply(book, op).size();
-        ASSERT_EQ(count > 0, op.kind == OpKind::Take);
-        trades += count;
+        const Trades result = Apply(book, op);
+        ASSERT_EQ(!result.empty(), op.kind == OpKind::Take);
+        trades += result.size();
+        checksum = AddToChecksum(checksum, result);
     }
     EXPECT_EQ(trades, trace.GetSummary().trades);
+    EXPECT_EQ(checksum, trace.GetSummary().checksum);
     EXPECT_EQ(book.Size(), trace.GetSummary().finalLive);
 }
 } // namespace
