@@ -66,4 +66,15 @@ Smaller sizes are left out because they time too few cancels.
 
 ## Step 2: preallocated order pool
 
-Prediction: pending.
+**Change.** The order and its list node become one 32-byte node in a preallocated array, linked by 32-bit positions. The price map and ID table keep their types. The new book also matches before it stores, where the baseline stores first.
+
+| Live orders | Baseline ns/op | Step 2 ns/op | Speedup | Memory fills per cancel | Page walks per cancel |
+|---|---|---|---|---|---|
+| 1,024 | 93.7 (±1.2) | 69.8 (±0.7) | 1.34x | - | - |
+| 65,536 | 158 (±6) | 90.2 (±3.2) | 1.75x | 0.94 → 0.01 | 1.9 → 0.06 |
+| 262,144 | 312 (±14) | 177 (±11) | 1.76x | 5.33 → 2.00 | 5.8 → 4.2 |
+| 1,048,576 | 378 (±12) | 333 (±15) | 1.14x | 7.75 → 6.69 | 7.0 → 6.6 |
+
+- **Instructions drop by about 40%** (657 to 399 per operation at 1M orders): no reference counting and fewer allocator calls.
+- **The gain is largest near the L3 limit.** Less memory per order means 65,536 orders now fit comfortably and 262,144 partly fit.
+- **At 1M orders most misses remain.** The nodes are still spread over 32 MB and reached in random order, and every cancel still goes through `std::unordered_map`, whose buckets and entries are separate pieces of memory. Step 4 tests how much of the rest belongs to the ID table.
